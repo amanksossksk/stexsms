@@ -50,11 +50,16 @@ async def _amain() -> None:
     async def on_otp(tg_user_id: int, issued: IssuedNumber, code: str | None, message: str) -> None:
         await send_otp_notification(bot, tg_user_id, issued, code, message)
 
-    poller = OtpPoller(db=db, account_manager=account_manager, settings=settings, on_otp=on_otp)
     refresher = TokenRefresher(account_manager=account_manager)
-
-    poller.start()
     refresher.start()
+
+    poller: OtpPoller | None = None
+    if settings.auto_poll_otps:
+        poller = OtpPoller(db=db, account_manager=account_manager, settings=settings, on_otp=on_otp)
+        poller.start()
+        logger.info("AUTO_POLL_OTPS=true → background OTP poller running")
+    else:
+        logger.info("AUTO_POLL_OTPS=false → OTP polling is on-demand via 🔄 Check OTP button")
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -85,7 +90,8 @@ async def _amain() -> None:
             await polling_task
         except (asyncio.CancelledError, Exception):
             pass
-        await poller.stop()
+        if poller is not None:
+            await poller.stop()
         await refresher.stop()
         await account_manager.aclose()
         await http_client.aclose()

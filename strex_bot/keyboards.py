@@ -59,12 +59,52 @@ def confirm_unlink_kb() -> InlineKeyboardMarkup:
     )
 
 
-def number_actions_kb(nid: str) -> InlineKeyboardMarkup:
+def number_actions_kb(number: str) -> InlineKeyboardMarkup:
+    """Inline keyboard shown right after a number is issued.
+
+    `number` is the digits-only normalized phone number.
+    """
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                InlineKeyboardButton(text="🛑 Stop polling", callback_data=f"num:close:{nid}"),
+                InlineKeyboardButton(text="🔄 Check OTP", callback_data=f"otp:check:{number}"),
+            ],
+            [
+                InlineKeyboardButton(text="🛑 Close", callback_data=f"num:close:{number}"),
                 InlineKeyboardButton(text="📞 My Numbers", callback_data="menu:active"),
+            ],
+        ]
+    )
+
+
+def active_numbers_kb(numbers: list[tuple[str, str]]) -> InlineKeyboardMarkup:
+    """Render one row per active number: '📞 +XXX  |  🔄 Check'.
+
+    `numbers` is a list of (display_number, normalized_number) tuples.
+    """
+    rows: list[list[InlineKeyboardButton]] = []
+    for display, normalized in numbers[:20]:
+        rows.append(
+            [
+                InlineKeyboardButton(text=f"📞 {display}", callback_data=f"otp:check:{normalized}"),
+                InlineKeyboardButton(text="🔄 Check", callback_data=f"otp:check:{normalized}"),
             ]
+        )
+    rows.append([InlineKeyboardButton(text="⬅️ Back to Menu", callback_data="menu:main")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def otp_result_kb(number: str) -> InlineKeyboardMarkup:
+    """Keyboard shown alongside an OTP check result."""
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🔄 Check Again", callback_data=f"otp:check:{number}"),
+                InlineKeyboardButton(text="🛑 Close", callback_data=f"num:close:{number}"),
+            ],
+            [
+                InlineKeyboardButton(text="📞 My Numbers", callback_data="menu:active"),
+                InlineKeyboardButton(text="⬅️ Menu", callback_data="menu:main"),
+            ],
         ]
     )

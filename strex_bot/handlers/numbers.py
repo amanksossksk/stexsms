@@ -1,4 +1,4 @@
-"""Get number, my numbers, info."""
+"""Get number, my numbers, info, on-demand OTP check."""
 
 from __future__ import annotations
 
@@ -13,9 +13,21 @@ from aiogram.types import CallbackQuery, Message
 
 from strex_bot import texts
 from strex_bot.db import Database
-from strex_bot.keyboards import back_to_main, cancel_kb, main_menu, number_actions_kb
+from strex_bot.keyboards import (
+    active_numbers_kb,
+    back_to_main,
+    cancel_kb,
+    main_menu,
+    number_actions_kb,
+    otp_result_kb,
+)
 from strex_bot.services.account_manager import AccountManager
-from strex_bot.services.strex import StrexAuthError, StrexError
+from strex_bot.services.otp_check import CheckOutcome, check_otp
+from strex_bot.services.strex import (
+    StrexAuthError,
+    StrexError,
+    normalize_number,
+)
 from strex_bot.states import GetNumber
 
 from ._helpers import answer, is_linked, safe_html
@@ -83,14 +95,13 @@ async def msg_get_range(
         )
         return
 
-    # Strex doesn't always return an `nid` in the allocate response, but get_numbers_status
-    # does. We fall back to the number itself as a placeholder until the poller resolves it.
-    nid = issued.full_number or issued.number
+    normalized = normalize_number(issued.full_number or issued.number)
+    display = issued.copy or issued.number or f"+{normalized}"
+
     await db.insert_issued_number(
-        nid=nid,
         tg_user_id=message.from_user.id,
-        number=issued.number or issued.full_number,
-        full_number=issued.full_number,
+        number=normalized,
+        display_number=display,
         country=issued.country,
         operator=issued.operator,
         range_pattern=range_pattern,
@@ -99,12 +110,11 @@ async def msg_get_range(
     await state.clear()
     await message.answer(
         texts.GET_NUMBER_SUCCESS.format(
-            number=safe_html(issued.copy or issued.full_number or issued.number),
+            number=safe_html(display),
             country=safe_html(issued.country or "—"),
             operator=safe_html(issued.operator or "—"),
-            nid=safe_html(nid),
         ),
-        reply_markup=number_actions_kb(nid),
+        reply_markup=number_actions_kb(normalized),
     )
 
 
@@ -121,27 +131,106 @@ async def cb_active(cb: CallbackQuery, db: Database, account_manager: AccountMan
         await answer(cb, texts.ACTIVE_EMPTY, reply_markup=back_to_main())
         await cb.answer()
         return
-    lines = ["📞 <b>Active numbers</b>\n"]
+
+    lines = ["📞 <b>Your active numbers</b>", "Tap any to check for OTP.", ""]
+    btn_pairs: list[tuple[str, str]] = []
     for n in active[:20]:
         age = max(0, int(time.time() - n.issued_at))
+        display = n.display_number or f"+{n.number}"
         lines.append(
-            f"• <code>{safe_html(n.full_number or n.number)}</code> — "
+            f"• <code>{safe_html(display)}</code> — "
             f"{safe_html(n.country or '?')} · {safe_html(n.operator or '?')} "
             f"<i>({age // 60}m {age % 60}s ago)</i>"
         )
-    await answer(cb, "\n".join(lines), reply_markup=back_to_main())
+        btn_pairs.append((display, n.number))
+    await answer(cb, "\n".join(lines), reply_markup=active_numbers_kb(btn_pairs))
     await cb.answer()
+
+
+@router.callback_query(F.data.startswith("otp:check:"))
+async def cb_check_otp(cb: CallbackQuery, db: Database, account_manager: AccountManager) -> None:
+    if cb.from_user is None or cb.data is None:
+        return
+    number = cb.data.split(":", 2)[2]
+    await cb.answer("Checking…")
+
+    result = await check_otp(
+        db=db,
+        account_manager=account_manager,
+        tg_user_id=cb.from_user.id,
+        number=number,
+    )
+
+    issued = result.issued
+    display = issued.display_number if issued and issued.display_number else f"+{number}"
+
+    if result.outcome in (CheckOutcome.NEW_OTP, CheckOutcome.SAME_OTP):
+        msg_body = (result.message or "")[:1000]
+        if result.code:
+            text = texts.OTP_FOUND.format(
+                number=safe_html(display),
+                code=safe_html(result.code),
+                message=safe_html(msg_body),
+            )
+        else:
+            text = texts.OTP_FOUND_NO_CODE.format(
+                number=safe_html(display),
+                message=safe_html(msg_body),
+            )
+        await answer(cb, text, reply_markup=otp_result_kb(number))
+        return
+
+    if result.outcome == CheckOutcome.PENDING:
+        status = (result.entry.status if result.entry else None) or "pending"
+        await answer(
+            cb,
+            texts.OTP_PENDING.format(number=safe_html(display), status=safe_html(status)),
+            reply_markup=otp_result_kb(number),
+        )
+        return
+
+    if result.outcome == CheckOutcome.TERMINAL:
+        status = (result.entry.status if result.entry else None) or "expired"
+        await answer(
+            cb,
+            texts.OTP_TERMINAL.format(number=safe_html(display), status=safe_html(status)),
+            reply_markup=back_to_main(),
+        )
+        return
+
+    if result.outcome == CheckOutcome.NOT_FOUND:
+        await answer(cb, texts.OTP_NOT_FOUND, reply_markup=back_to_main())
+        return
+
+    if result.outcome == CheckOutcome.NOT_LINKED:
+        await answer(cb, texts.NOT_LINKED, reply_markup=back_to_main())
+        return
+
+    if result.outcome == CheckOutcome.AUTH_ERROR:
+        await answer(
+            cb,
+            texts.OTP_CHECK_FAILED.format(reason=safe_html(result.error or "auth failed")),
+            reply_markup=back_to_main(),
+        )
+        return
+
+    # ERROR
+    await answer(
+        cb,
+        texts.OTP_CHECK_FAILED.format(reason=safe_html(result.error or "unknown error")),
+        reply_markup=otp_result_kb(number),
+    )
 
 
 @router.callback_query(F.data.startswith("num:close:"))
 async def cb_close_number(cb: CallbackQuery, db: Database, account_manager: AccountManager) -> None:
     if cb.from_user is None or cb.data is None:
         return
-    nid = cb.data.split(":", 2)[2]
-    await db.close_number(nid, cb.from_user.id, status="user_stopped")
+    number = cb.data.split(":", 2)[2]
+    await db.close_number(cb.from_user.id, number, status="user_stopped")
     linked = await is_linked(account_manager, cb.from_user.id)
-    await answer(cb, "🛑 Stopped polling that number.", reply_markup=main_menu(linked=linked))
-    await cb.answer("Stopped")
+    await answer(cb, "🛑 Closed that number.", reply_markup=main_menu(linked=linked))
+    await cb.answer("Closed")
 
 
 @router.callback_query(F.data == "menu:info")
@@ -171,7 +260,6 @@ async def cb_info(cb: CallbackQuery, account_manager: AccountManager) -> None:
         ttl_h = max(0.0, (account.token_expires_at - int(time.time())) / 3600.0)
     balance_value = stats.get("balance")
     if balance_value is None and account is not None:
-        # Some responses don't echo balance — fall back to the value cached at login.
         balance_value = 0.0
 
     await answer(
@@ -203,7 +291,7 @@ async def msg_quick_range(
 ) -> None:
     """If user just pastes a range pattern, treat it as a get-number request."""
     if await state.get_state() is not None:
-        return  # Don't hijack other FSM flows.
+        return
     if message.from_user is None:
         return
     if not await is_linked(account_manager, message.from_user.id):
@@ -212,5 +300,4 @@ async def msg_quick_range(
     await msg_get_range(message, state, account_manager, db)
 
 
-# Used by texts.INFO_BLOCK to suppress "now" for callers that don't pass one.
 _ = dt

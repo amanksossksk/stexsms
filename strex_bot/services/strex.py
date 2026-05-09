@@ -67,13 +67,21 @@ class IssuedNumberInfo:
 @dataclass(slots=True)
 class NumberStatusEntry:
     nid: str
-    number: str
-    full_number: str
+    number: str  # digits-only phone number, e.g. "23276367134"
+    sender: str  # what Strex calls `full_number` here is actually the SMS sender (e.g. "FACEBOOK")
     message: str
+    otp: str  # populated by Strex on the `otp` key — sometimes equals message, sometimes cleaner
     country: str | None
     operator: str | None
-    status: str  # "pending" | "success" | "failed" | ...
+    status: str  # "pending" | "success" | "failed" | "expired" | ...
     last_activity: str
+
+    def has_otp(self) -> bool:
+        return bool(self.otp or self.message)
+
+    def best_otp_text(self) -> str:
+        """Return the cleanest available OTP body (prefer `otp`, fall back to `message`)."""
+        return self.otp or self.message
 
 
 def _b64url_pad(s: str) -> str:
@@ -298,15 +306,48 @@ class StrexClient:
         d = data.get("data") or {}
         if not d.get("number") and not d.get("full_number"):
             raise StrexBadRequest(data.get("message") or "No number returned")
+        # Note: in this endpoint `number` carries a leading `+`, while `full_number`
+        # is digits-only. The /getnum/info endpoint returns digits-only `number`,
+        # so we keep the digits-only form for cross-endpoint matching.
         return IssuedNumberInfo(
             number=str(d.get("number") or ""),
-            full_number=str(d.get("full_number") or d.get("number") or ""),
+            full_number=normalize_number(str(d.get("full_number") or d.get("number") or "")),
             copy=str(d.get("copy") or d.get("number") or ""),
             country=d.get("country"),
             iso=d.get("iso"),
             operator=d.get("operator"),
             status=d.get("status"),
         )
+
+    async def find_status(
+        self,
+        *,
+        number_normalized: str | None = None,
+        nid: str | None = None,
+        dates: list[str] | None = None,
+    ) -> NumberStatusEntry | None:
+        """Find a single number's status across the given dates.
+
+        Pass either `nid` (preferred — unique) or `number_normalized` (digits-only).
+        If `dates` is None, today and yesterday (UTC) are searched.
+        """
+        if not nid and not number_normalized:
+            raise ValueError("Either nid or number_normalized must be provided")
+
+        import datetime as _dt
+
+        if dates is None:
+            today = _dt.datetime.now(_dt.UTC).date()
+            dates = [today.isoformat(), (today - _dt.timedelta(days=1)).isoformat()]
+
+        for date_str in dates:
+            entries = await self.get_numbers_status(date=date_str)
+            for entry in entries:
+                if nid and entry.nid == nid:
+                    return entry
+                if number_normalized and entry.number == number_normalized:
+                    return entry
+        return None
 
     async def get_numbers_status(
         self,
@@ -331,16 +372,26 @@ class StrexClient:
             out.append(
                 NumberStatusEntry(
                     nid=str(it.get("nid") or ""),
-                    number=str(it.get("number") or ""),
-                    full_number=str(it.get("full_number") or ""),
+                    number=normalize_number(str(it.get("number") or "")),
+                    sender=str(it.get("full_number") or ""),
                     message=str(it.get("message") or ""),
+                    otp=str(it.get("otp") or ""),
                     country=it.get("country"),
                     operator=it.get("operator"),
-                    status=str(it.get("status") or ""),
+                    status=str(it.get("status") or "").lower(),
                     last_activity=str(it.get("last_activity") or ""),
                 )
             )
         return out
+
+
+def normalize_number(value: str) -> str:
+    """Reduce a phone number to digits only (strips +, spaces, dashes, parens).
+
+    Strex reports numbers with a leading `+` from `getnum/number` but without
+    one from `getnum/info`. We always store/compare the digits-only form.
+    """
+    return "".join(ch for ch in value if ch.isdigit())
 
 
 # ---------------- helpers ----------------

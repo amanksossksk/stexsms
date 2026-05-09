@@ -194,6 +194,11 @@ async def test_proactive_refresh_when_token_near_expiry() -> None:
 
 @respx.mock
 async def test_get_numbers_status_parses_entries() -> None:
+    """Verify getnum/info parsing matches Strex's actual response shape, including:
+    - the dedicated `otp` field (sometimes cleaner than message)
+    - `full_number` here is the SMS sender ("FACEBOOK"), NOT a phone number
+    - phone numbers come back without a leading '+' (we normalize either way)
+    """
     token = _fake_jwt(3600)
     respx.post("https://stexsms.com/mapi/v1/mauth/login").mock(
         return_value=httpx.Response(200, json=_login_response(token))
@@ -205,15 +210,26 @@ async def test_get_numbers_status_parses_entries() -> None:
                 "data": {
                     "numbers": [
                         {
-                            "nid": "M_X",
+                            "nid": "M_DF1FWZ978",
+                            "number": "237621990303",
+                            "full_number": "FACEBOOK",
+                            "message": "<#> 44984 is your Facebook code\nLaz+nxCarLW",
+                            "otp": "<#> 44984 is your Facebook code\nLaz+nxCarLW",
+                            "country": "Cameroon",
+                            "operator": "Nexttel",
+                            "status": "Success",
+                            "last_activity": "3 Minutes ago",
+                        },
+                        {
+                            "nid": "M_M2Q2NBT8B",
                             "number": "23276367134",
-                            "full_number": "+23276367134",
-                            "message": "Your code is 654321",
+                            "full_number": "",
+                            "message": "",
                             "country": "Sierra Leone",
                             "operator": "SierraTel",
-                            "status": "success",
-                            "last_activity": "Just Now",
-                        }
+                            "status": "failed",
+                            "last_activity": "1 Hour ago",
+                        },
                     ],
                     "page": 1,
                     "stats": {},
@@ -226,10 +242,59 @@ async def test_get_numbers_status_parses_entries() -> None:
     client = StrexClient(email="e@x.com", password="p")
     try:
         entries = await client.get_numbers_status(date="2026-05-09")
-        assert len(entries) == 1
-        assert entries[0].nid == "M_X"
-        assert entries[0].message == "Your code is 654321"
-        assert entries[0].status == "success"
+        assert len(entries) == 2
+
+        e0 = entries[0]
+        assert e0.nid == "M_DF1FWZ978"
+        assert e0.number == "237621990303"  # digits-only; matches what we store
+        assert e0.sender == "FACEBOOK"  # NOT a phone number — Strex reuses this field
+        assert "44984" in e0.otp
+        assert e0.status == "success"  # normalized to lowercase
+        assert e0.has_otp() is True
+
+        e1 = entries[1]
+        assert e1.has_otp() is False
+        assert e1.status == "failed"
+    finally:
+        await client.aclose()
+
+
+@respx.mock
+async def test_find_status_matches_by_normalized_number() -> None:
+    """find_status should match the digits-only number even when the issued copy had a +."""
+    token = _fake_jwt(3600)
+    respx.post("https://stexsms.com/mapi/v1/mauth/login").mock(
+        return_value=httpx.Response(200, json=_login_response(token))
+    )
+    respx.get("https://stexsms.com/mapi/v1/mdashboard/getnum/info").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": {
+                    "numbers": [
+                        {
+                            "nid": "M_X",
+                            "number": "23276367134",  # no '+'
+                            "full_number": "WhatsApp",
+                            "message": "Code 123456",
+                            "otp": "Code 123456",
+                            "status": "success",
+                        }
+                    ],
+                    "page": 1,
+                    "stats": {},
+                },
+                "meta": {"status": "success"},
+            },
+        )
+    )
+
+    client = StrexClient(email="e@x.com", password="p")
+    try:
+        entry = await client.find_status(number_normalized="23276367134", dates=["2026-05-09"])
+        assert entry is not None
+        assert entry.nid == "M_X"
+        assert entry.otp == "Code 123456"
     finally:
         await client.aclose()
 

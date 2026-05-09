@@ -50,15 +50,16 @@ async def send_otp_notification(
     code: str | None,
     message: str,
 ) -> None:
-    """Format and deliver an incoming OTP/SMS to a Telegram user."""
+    """Format and deliver an incoming OTP/SMS to a Telegram user (auto-poll mode)."""
     import html as _html
 
     safe_msg = _html.escape(message[:1000])
-    number = _html.escape(issued.full_number or issued.number)
+    display = issued.display_number or f"+{issued.number}"
+    number = _html.escape(display)
     if code:
-        text = texts.OTP_INCOMING.format(number=number, code=_html.escape(code), message=safe_msg)
+        text = texts.OTP_FOUND.format(number=number, code=_html.escape(code), message=safe_msg)
     else:
-        text = texts.OTP_INCOMING_NO_CODE.format(number=number, message=safe_msg)
+        text = texts.OTP_FOUND_NO_CODE.format(number=number, message=safe_msg)
     try:
         await bot.send_message(tg_user_id, text)
     except Exception:

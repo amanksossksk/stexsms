@@ -59,25 +59,46 @@ GET_NUMBER_PROMPT = (
 GET_NUMBER_SUCCESS = (
     "✅ <b>Number ready</b>\n\n"
     "📞 <code>{number}</code>\n"
-    "🌍 {country} · {operator}\n"
-    "🆔 <code>{nid}</code>\n\n"
-    "Tap the number above to copy it. I'll forward incoming OTP/SMS as soon as it arrives."
+    "🌍 {country} · {operator}\n\n"
+    "Tap the number above to copy it. When the SMS/OTP arrives, hit "
+    "<b>🔄 Check OTP</b> below."
 )
 
 GET_NUMBER_FAILED = "❌ Couldn't allocate a number: {reason}"
 
-OTP_INCOMING = (
-    "📨 <b>New OTP/SMS</b>\n\n"
+OTP_FOUND = (
+    "✅ <b>OTP received</b>\n\n"
     "📞 <code>{number}</code>\n"
     "🔢 Code: <b><code>{code}</code></b>\n\n"
     "<b>Message:</b>\n<blockquote>{message}</blockquote>"
 )
 
-OTP_INCOMING_NO_CODE = (
-    "📨 <b>New SMS</b>\n\n"
-    "📞 <code>{number}</code>\n"
+OTP_FOUND_NO_CODE = (
+    "📨 <b>SMS received</b>\n\n"
+    "📞 <code>{number}</code>\n\n"
     "<b>Message:</b>\n<blockquote>{message}</blockquote>"
 )
+
+OTP_PENDING = (
+    "⏳ <b>Still waiting…</b>\n\n"
+    "📞 <code>{number}</code>\n"
+    "Status: <b>{status}</b>\n\n"
+    "No SMS yet. Tap <b>🔄 Check Again</b> in a few seconds."
+)
+
+OTP_TERMINAL = (
+    "⚠️ <b>Number is no longer active</b>\n\n"
+    "📞 <code>{number}</code>\n"
+    "Status: <b>{status}</b>\n\n"
+    "No SMS arrived. Issue a new number with <b>📲 Get Number</b>."
+)
+
+OTP_NOT_FOUND = (
+    "🔍 <b>Number not in your active list</b>\n\n"
+    "Issue a new number first with <b>📲 Get Number</b>."
+)
+
+OTP_CHECK_FAILED = "❌ Couldn't reach Strex: {reason}"
 
 INFO_BLOCK = (
     "👤 <b>Account</b>\n"
@@ -104,12 +125,14 @@ HELP = (
     "• <b>⚙️ Settings</b> — link/unlink your Strex (stexsms.com) account.\n"
     "• <b>📲 Get Number</b> — paste a range pattern (e.g. <code>2327636XXXXXX</code>) "
     "and I'll allocate a number from that range.\n"
-    "• <b>📞 My Numbers</b> — see numbers currently being polled for OTPs.\n"
+    "• <b>📞 My Numbers</b> — see your active numbers; tap any to check for the OTP.\n"
     "• <b>📜 History</b> — review every OTP you've received via this bot.\n"
     "• <b>📊 Info</b> — your Strex balance and stats.\n\n"
-    "<b>OTP delivery</b>\n"
-    "I poll Strex every few seconds for active numbers. The moment an OTP arrives "
-    "I forward it to you here.\n\n"
+    "<b>OTP check</b>\n"
+    "After issuing a number, hit the <b>🔄 Check OTP</b> button to query Strex. "
+    "If the SMS hasn't arrived yet, just tap again in a few seconds. If you'd "
+    "rather have OTPs auto-pushed instead of polled on demand, set "
+    "<code>AUTO_POLL_OTPS=true</code> in your .env.\n\n"
     "<b>Token refresh</b>\n"
     "Your stexsms.com login token is auto-refreshed before it expires, and again on "
     "any 401/403 — so you don't have to log in again.\n\n"

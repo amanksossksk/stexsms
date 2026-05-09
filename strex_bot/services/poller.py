@@ -105,7 +105,7 @@ class OtpPoller:
         for user_numbers in list(by_user.values()):
             for num in list(user_numbers):
                 if now - num.issued_at > ttl:
-                    await self._db.close_number(num.nid, num.tg_user_id, status="expired")
+                    await self._db.close_number(num.tg_user_id, num.number, status="expired")
                     user_numbers.remove(num)
 
         await asyncio.gather(
@@ -117,7 +117,7 @@ class OtpPoller:
         client = await self._am.get_client(tg_user_id)
         if client is None:
             for n in numbers:
-                await self._db.close_number(n.nid, tg_user_id, status="unlinked")
+                await self._db.close_number(tg_user_id, n.number, status="unlinked")
             return
 
         # Fetch today's status; if numbers were issued yesterday (UTC), also fetch yesterday.
@@ -140,30 +140,44 @@ class OtpPoller:
                 continue
             entries.extend(page_entries)
 
-        # Index API entries by nid for O(1) match.
-        api_by_nid = {e.nid: e for e in entries if e.nid}
+        # Index API entries by digits-only number AND nid; either may be the match key.
         api_by_number = {e.number: e for e in entries if e.number}
+        api_by_nid = {e.nid: e for e in entries if e.nid}
 
         for num in numbers:
-            entry = api_by_nid.get(num.nid) or api_by_number.get(num.number)
-            await self._db.mark_polled(num.nid, tg_user_id)
+            entry = api_by_number.get(num.number)
+            if entry is None and num.nid:
+                entry = api_by_nid.get(num.nid)
+            await self._db.mark_polled(tg_user_id, num.number)
             if entry is None:
                 continue
 
-            if entry.message:
-                code = extract_otp(entry.message)
+            # Backfill nid (the issue endpoint doesn't return one).
+            if entry.nid and entry.nid != num.nid:
+                await self._db.update_issued_metadata(
+                    tg_user_id,
+                    num.number,
+                    nid=entry.nid,
+                    sender=entry.sender,
+                    status=entry.status,
+                )
+                num.nid = entry.nid
+
+            body = entry.best_otp_text()
+            if body:
+                code = extract_otp(body)
                 inserted = await self._db.insert_otp(
                     tg_user_id=tg_user_id,
-                    nid=num.nid,
                     number=num.number,
+                    nid=entry.nid or num.nid,
                     code=code,
-                    message=entry.message,
+                    message=body,
                 )
                 if inserted:
                     try:
-                        await self._on_otp(tg_user_id, num, code, entry.message)
+                        await self._on_otp(tg_user_id, num, code, body)
                     except Exception:
                         logger.exception("on_otp callback failed")
 
-            if entry.status.lower() in _TERMINAL_STATUSES:
-                await self._db.close_number(num.nid, tg_user_id, status=entry.status.lower())
+            if entry.status in _TERMINAL_STATUSES:
+                await self._db.close_number(tg_user_id, num.number, status=entry.status)

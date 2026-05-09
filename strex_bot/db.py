@@ -30,11 +30,15 @@ CREATE TABLE IF NOT EXISTS accounts (
     updated_at        INTEGER NOT NULL
 );
 
+-- `number` is digits-only (normalized). `display_number` is the +-prefixed form
+-- shown to users. `nid` is the Strex M_xxx id discovered from /getnum/info; it
+-- starts NULL because the issue endpoint doesn't return one.
 CREATE TABLE IF NOT EXISTS issued_numbers (
-    nid               TEXT,
     tg_user_id        INTEGER NOT NULL,
     number            TEXT NOT NULL,
-    full_number       TEXT,
+    display_number    TEXT,
+    nid               TEXT,
+    sender            TEXT,
     country           TEXT,
     operator          TEXT,
     range_pattern     TEXT,
@@ -42,7 +46,7 @@ CREATE TABLE IF NOT EXISTS issued_numbers (
     issued_at         INTEGER NOT NULL,
     last_polled_at    INTEGER,
     closed_at         INTEGER,
-    PRIMARY KEY (nid, tg_user_id)
+    PRIMARY KEY (tg_user_id, number)
 );
 CREATE INDEX IF NOT EXISTS idx_issued_user ON issued_numbers(tg_user_id);
 CREATE INDEX IF NOT EXISTS idx_issued_active
@@ -51,12 +55,12 @@ CREATE INDEX IF NOT EXISTS idx_issued_active
 CREATE TABLE IF NOT EXISTS otps (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     tg_user_id        INTEGER NOT NULL,
-    nid               TEXT NOT NULL,
     number            TEXT NOT NULL,
+    nid               TEXT,
     code              TEXT,
     message           TEXT,
     received_at       INTEGER NOT NULL,
-    UNIQUE (tg_user_id, nid, message)
+    UNIQUE (tg_user_id, number, message)
 );
 CREATE INDEX IF NOT EXISTS idx_otps_user ON otps(tg_user_id, received_at DESC);
 """
@@ -76,10 +80,11 @@ class Account:
 
 @dataclass(slots=True)
 class IssuedNumber:
-    nid: str
     tg_user_id: int
-    number: str
-    full_number: str | None
+    number: str  # digits-only
+    display_number: str | None  # what we show in messages (e.g. "+23276367134")
+    nid: str | None  # Strex M_xxx id; NULL until learned from /getnum/info
+    sender: str | None
     country: str | None
     operator: str | None
     range_pattern: str | None
@@ -93,8 +98,8 @@ class IssuedNumber:
 class OtpRecord:
     id: int
     tg_user_id: int
-    nid: str
     number: str
+    nid: str | None
     code: str | None
     message: str | None
     received_at: int
@@ -206,27 +211,39 @@ class Database:
     async def insert_issued_number(
         self,
         *,
-        nid: str,
         tg_user_id: int,
         number: str,
-        full_number: str | None,
-        country: str | None,
-        operator: str | None,
-        range_pattern: str | None,
-        status: str | None,
+        display_number: str | None,
+        nid: str | None = None,
+        sender: str | None = None,
+        country: str | None = None,
+        operator: str | None = None,
+        range_pattern: str | None = None,
+        status: str | None = None,
     ) -> None:
+        """Insert (or upsert) an issued number keyed by (tg_user_id, normalized number)."""
         await self.conn.execute(
             """
-            INSERT OR REPLACE INTO issued_numbers
-                (nid, tg_user_id, number, full_number, country, operator,
+            INSERT INTO issued_numbers
+                (tg_user_id, number, display_number, nid, sender, country, operator,
                  range_pattern, status, issued_at, last_polled_at, closed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+            ON CONFLICT(tg_user_id, number) DO UPDATE SET
+                display_number = excluded.display_number,
+                country = excluded.country,
+                operator = excluded.operator,
+                range_pattern = excluded.range_pattern,
+                status = excluded.status,
+                issued_at = excluded.issued_at,
+                last_polled_at = NULL,
+                closed_at = NULL
             """,
             (
-                nid,
                 tg_user_id,
                 number,
-                full_number,
+                display_number,
+                nid,
+                sender,
                 country,
                 operator,
                 range_pattern,
@@ -236,23 +253,59 @@ class Database:
         )
         await self.conn.commit()
 
-    async def mark_polled(self, nid: str, tg_user_id: int) -> None:
+    async def update_issued_metadata(
+        self,
+        tg_user_id: int,
+        number: str,
+        *,
+        nid: str | None = None,
+        sender: str | None = None,
+        status: str | None = None,
+    ) -> None:
+        """Fill in metadata learned from /getnum/info (nid, sender, etc.)."""
         await self.conn.execute(
-            "UPDATE issued_numbers SET last_polled_at = ? WHERE nid = ? AND tg_user_id = ?",
-            (_now(), nid, tg_user_id),
+            """
+            UPDATE issued_numbers SET
+                nid = COALESCE(?, nid),
+                sender = COALESCE(?, sender),
+                status = COALESCE(?, status),
+                last_polled_at = ?
+            WHERE tg_user_id = ? AND number = ?
+            """,
+            (nid, sender, status, _now(), tg_user_id, number),
         )
         await self.conn.commit()
 
-    async def close_number(self, nid: str, tg_user_id: int, status: str | None = None) -> None:
+    async def mark_polled(self, tg_user_id: int, number: str) -> None:
+        await self.conn.execute(
+            "UPDATE issued_numbers SET last_polled_at = ? WHERE tg_user_id = ? AND number = ?",
+            (_now(), tg_user_id, number),
+        )
+        await self.conn.commit()
+
+    async def close_number(
+        self,
+        tg_user_id: int,
+        number: str,
+        status: str | None = None,
+    ) -> None:
         await self.conn.execute(
             """
             UPDATE issued_numbers
             SET closed_at = ?, status = COALESCE(?, status)
-            WHERE nid = ? AND tg_user_id = ?
+            WHERE tg_user_id = ? AND number = ?
             """,
-            (_now(), status, nid, tg_user_id),
+            (_now(), status, tg_user_id, number),
         )
         await self.conn.commit()
+
+    async def get_issued(self, tg_user_id: int, number: str) -> IssuedNumber | None:
+        async with self.conn.execute(
+            "SELECT * FROM issued_numbers WHERE tg_user_id = ? AND number = ?",
+            (tg_user_id, number),
+        ) as cur:
+            row = await cur.fetchone()
+        return _row_to_number(row) if row else None
 
     async def active_numbers(self, tg_user_id: int | None = None) -> list[IssuedNumber]:
         if tg_user_id is None:
@@ -282,18 +335,18 @@ class Database:
         self,
         *,
         tg_user_id: int,
-        nid: str,
         number: str,
+        nid: str | None,
         code: str | None,
         message: str | None,
     ) -> bool:
         """Insert an OTP. Returns True if it was new, False if it was a duplicate."""
         cur = await self.conn.execute(
             """
-            INSERT OR IGNORE INTO otps (tg_user_id, nid, number, code, message, received_at)
+            INSERT OR IGNORE INTO otps (tg_user_id, number, nid, code, message, received_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (tg_user_id, nid, number, code, message, _now()),
+            (tg_user_id, number, nid, code, message, _now()),
         )
         await self.conn.commit()
         return (cur.rowcount or 0) > 0
@@ -301,7 +354,7 @@ class Database:
     async def otp_history(self, tg_user_id: int, limit: int = 20) -> list[OtpRecord]:
         async with self.conn.execute(
             """
-            SELECT id, tg_user_id, nid, number, code, message, received_at
+            SELECT id, tg_user_id, number, nid, code, message, received_at
             FROM otps WHERE tg_user_id = ?
             ORDER BY received_at DESC LIMIT ?
             """,
@@ -312,8 +365,8 @@ class Database:
             OtpRecord(
                 id=r["id"],
                 tg_user_id=r["tg_user_id"],
-                nid=r["nid"],
                 number=r["number"],
+                nid=r["nid"],
                 code=r["code"],
                 message=r["message"],
                 received_at=r["received_at"],
@@ -337,10 +390,11 @@ def _row_to_account(row: aiosqlite.Row) -> Account:
 
 def _row_to_number(row: aiosqlite.Row) -> IssuedNumber:
     return IssuedNumber(
-        nid=row["nid"],
         tg_user_id=row["tg_user_id"],
         number=row["number"],
-        full_number=row["full_number"],
+        display_number=row["display_number"],
+        nid=row["nid"],
+        sender=row["sender"],
         country=row["country"],
         operator=row["operator"],
         range_pattern=row["range_pattern"],
