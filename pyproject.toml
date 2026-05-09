@@ -1,0 +1,71 @@
+[project]
+name = "strex-otp-bot"
+version = "0.1.0"
+description = "Telegram bot that buys numbers from stexsms.com and forwards incoming OTPs in real time."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Strex OTP Bot" }]
+dependencies = [
+    "aiogram>=3.13.0,<4.0.0",
+    "httpx>=0.27.0,<0.29.0",
+    "aiosqlite>=0.20.0",
+    "cryptography>=43.0.0",
+    "pydantic>=2.8.0",
+    "pydantic-settings>=2.4.0",
+    "python-dotenv>=1.0.1",
+    "structlog>=24.4.0",
+    "tenacity>=9.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-mock>=3.14.0",
+    "respx>=0.21.1",
+    "ruff>=0.6.0",
+    "mypy>=1.11.0",
+    "types-aiofiles",
+]
+
+[project.scripts]
+strex-bot = "strex_bot.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["strex_bot*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "RUF"]
+# E501: long lines are fine (Black-style 100, but some emoji-rich strings overflow).
+# RUF001: emoji glyphs (ℹ️, ⚙️) trigger "ambiguous unicode" — they're intentional UI.
+ignore = ["E501", "RUF001"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+# aiogram's `from_user` / `Message | InaccessibleMessage` types make defensive
+# `is None` checks technically unreachable; turning this off keeps the runtime
+# guards without nagging mypy.
+warn_unreachable = false
+disallow_untyped_decorators = false
+plugins = []
+
+[[tool.mypy.overrides]]
+module = ["aiosqlite.*", "respx.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
