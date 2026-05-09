@@ -17,7 +17,7 @@ def main_menu(*, linked: bool) -> InlineKeyboardMarkup:
         b.button(text="ℹ️ Help", callback_data="menu:help")
         b.adjust(2, 2, 2)
     else:
-        b.button(text="🔑 Link Strex Account", callback_data="settings:link")
+        b.button(text="🔑 Link Account", callback_data="settings:link")
         b.button(text="ℹ️ Help", callback_data="menu:help")
         b.adjust(1)
     return b.as_markup()
@@ -30,7 +30,7 @@ def settings_menu(*, linked: bool) -> InlineKeyboardMarkup:
         b.button(text="🔄 Refresh Token Now", callback_data="settings:refresh")
         b.button(text="🗑 Unlink", callback_data="settings:unlink")
     else:
-        b.button(text="🔑 Link Strex Account", callback_data="settings:link")
+        b.button(text="🔑 Link Account", callback_data="settings:link")
     b.button(text="⬅️ Back", callback_data="menu:main")
     b.adjust(1)
     return b.as_markup()
@@ -94,17 +94,37 @@ def active_numbers_kb(numbers: list[tuple[str, str]]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def otp_result_kb(number: str) -> InlineKeyboardMarkup:
-    """Keyboard shown alongside an OTP check result."""
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text="🔄 Check Again", callback_data=f"otp:check:{number}"),
-                InlineKeyboardButton(text="🛑 Close", callback_data=f"num:close:{number}"),
-            ],
-            [
-                InlineKeyboardButton(text="📞 My Numbers", callback_data="menu:active"),
-                InlineKeyboardButton(text="⬅️ Menu", callback_data="menu:main"),
-            ],
+def post_close_kb(*, range_pattern: str | None) -> InlineKeyboardMarkup:
+    """Keyboard shown after a number is manually closed."""
+    rows: list[list[InlineKeyboardButton]] = []
+    if range_pattern:
+        rows.append(
+            [InlineKeyboardButton(text="📲 New Number", callback_data=f"num:retry:{range_pattern}")]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(text="📞 My Numbers", callback_data="menu:active"),
+            InlineKeyboardButton(text="⬅️ Menu", callback_data="menu:main"),
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def otp_result_kb(number: str, *, range_pattern: str | None = None) -> InlineKeyboardMarkup:
+    """Keyboard shown alongside an OTP check result.
+
+    If `range_pattern` is provided, a "📲 New Number" button is added so the
+    user can instantly get another number from the same range.
+    """
+    row1: list[InlineKeyboardButton] = [
+        InlineKeyboardButton(text="🔄 Check Again", callback_data=f"otp:check:{number}"),
+        InlineKeyboardButton(text="🛑 Close", callback_data=f"num:close:{number}"),
+    ]
+    row2: list[InlineKeyboardButton] = []
+    if range_pattern:
+        row2.append(
+            InlineKeyboardButton(text="📲 New Number", callback_data=f"num:retry:{range_pattern}")
+        )
+    row2.append(InlineKeyboardButton(text="📞 My Numbers", callback_data="menu:active"))
+    row2.append(InlineKeyboardButton(text="⬅️ Menu", callback_data="menu:main"))
+    return InlineKeyboardMarkup(inline_keyboard=[row1, row2])

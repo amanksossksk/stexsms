@@ -31,7 +31,10 @@ async def cmd_menu(message: Message, state: FSMContext, account_manager: Account
     if message.from_user is None:
         return
     linked = await is_linked(account_manager, message.from_user.id)
-    await message.answer("🏠 <b>Main menu</b>", reply_markup=main_menu(linked=linked))
+    await message.answer(
+        "🏠 <b>Main menu</b>\n<i>Made by AMAN</i>",
+        reply_markup=main_menu(linked=linked),
+    )
 
 
 @router.message(Command("help"))
@@ -54,7 +57,11 @@ async def cb_main(cb: CallbackQuery, state: FSMContext, account_manager: Account
     if cb.from_user is None:
         return
     linked = await is_linked(account_manager, cb.from_user.id)
-    await answer(cb, "🏠 <b>Main menu</b>", reply_markup=main_menu(linked=linked))
+    await answer(
+        cb,
+        "🏠 <b>Main menu</b>\n<i>Made by AMAN</i>",
+        reply_markup=main_menu(linked=linked),
+    )
     await cb.answer()
 
 

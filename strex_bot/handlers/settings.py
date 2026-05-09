@@ -1,4 +1,4 @@
-"""Settings: link / unlink / refresh Strex account."""
+"""Settings: link / unlink / refresh account."""
 
 from __future__ import annotations
 
@@ -29,9 +29,9 @@ async def cb_settings(cb: CallbackQuery, account_manager: AccountManager) -> Non
         return
     linked = await is_linked(account_manager, cb.from_user.id)
     header = (
-        "⚙️ <b>Settings</b>\n\nYour Strex account is currently <b>linked</b>."
+        "⚙️ <b>Settings</b>\n\nYour account is currently <b>linked</b>."
         if linked
-        else "⚙️ <b>Settings</b>\n\nNo Strex account linked yet."
+        else "⚙️ <b>Settings</b>\n\nNo account linked yet."
     )
     await answer(cb, header, reply_markup=settings_menu(linked=linked))
     await cb.answer()
@@ -118,7 +118,7 @@ async def msg_link_password(
 async def cb_unlink_confirm(cb: CallbackQuery) -> None:
     await answer(
         cb,
-        "⚠️ Unlink your Strex account from this bot? Your stored credentials will be deleted.",
+        "⚠️ Unlink your account from this bot? Your stored credentials will be deleted.",
         reply_markup=confirm_unlink_kb(),
     )
     await cb.answer()

@@ -9,7 +9,7 @@ import time
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from strex_bot import texts
 from strex_bot.db import Database
@@ -20,6 +20,7 @@ from strex_bot.keyboards import (
     main_menu,
     number_actions_kb,
     otp_result_kb,
+    post_close_kb,
 )
 from strex_bot.services.account_manager import AccountManager
 from strex_bot.services.otp_check import CheckOutcome, check_otp
@@ -164,6 +165,8 @@ async def cb_check_otp(cb: CallbackQuery, db: Database, account_manager: Account
     issued = result.issued
     display = issued.display_number if issued and issued.display_number else f"+{number}"
 
+    rng = issued.range_pattern if issued else None
+
     if result.outcome in (CheckOutcome.NEW_OTP, CheckOutcome.SAME_OTP):
         msg_body = (result.message or "")[:1000]
         if result.code:
@@ -177,7 +180,7 @@ async def cb_check_otp(cb: CallbackQuery, db: Database, account_manager: Account
                 number=safe_html(display),
                 message=safe_html(msg_body),
             )
-        await answer(cb, text, reply_markup=otp_result_kb(number))
+        await answer(cb, text, reply_markup=otp_result_kb(number, range_pattern=rng))
         return
 
     if result.outcome == CheckOutcome.PENDING:
@@ -185,7 +188,7 @@ async def cb_check_otp(cb: CallbackQuery, db: Database, account_manager: Account
         await answer(
             cb,
             texts.OTP_PENDING.format(number=safe_html(display), status=safe_html(status)),
-            reply_markup=otp_result_kb(number),
+            reply_markup=otp_result_kb(number, range_pattern=rng),
         )
         return
 
@@ -194,7 +197,7 @@ async def cb_check_otp(cb: CallbackQuery, db: Database, account_manager: Account
         await answer(
             cb,
             texts.OTP_TERMINAL.format(number=safe_html(display), status=safe_html(status)),
-            reply_markup=back_to_main(),
+            reply_markup=otp_result_kb(number, range_pattern=rng),
         )
         return
 
@@ -218,7 +221,60 @@ async def cb_check_otp(cb: CallbackQuery, db: Database, account_manager: Account
     await answer(
         cb,
         texts.OTP_CHECK_FAILED.format(reason=safe_html(result.error or "unknown error")),
-        reply_markup=otp_result_kb(number),
+        reply_markup=otp_result_kb(number, range_pattern=rng),
+    )
+
+
+@router.callback_query(F.data.startswith("num:retry:"))
+async def cb_retry_range(cb: CallbackQuery, db: Database, account_manager: AccountManager) -> None:
+    """Get a new number from the same range the user used before."""
+    if cb.from_user is None or cb.data is None:
+        return
+    range_pattern = cb.data.split(":", 2)[2]
+    await cb.answer("Allocating…")
+
+    client = await account_manager.get_client(cb.from_user.id)
+    if client is None:
+        await answer(cb, texts.NOT_LINKED, reply_markup=back_to_main())
+        return
+
+    try:
+        issued = await client.get_number(range_pattern)
+    except StrexAuthError as exc:
+        await answer(
+            cb,
+            texts.GET_NUMBER_FAILED.format(reason=safe_html(str(exc))),
+            reply_markup=main_menu(linked=False),
+        )
+        return
+    except StrexError as exc:
+        await answer(
+            cb,
+            texts.GET_NUMBER_FAILED.format(reason=safe_html(str(exc))),
+            reply_markup=main_menu(linked=True),
+        )
+        return
+
+    normalized = normalize_number(issued.full_number or issued.number)
+    display = issued.copy or issued.number or f"+{normalized}"
+
+    await db.insert_issued_number(
+        tg_user_id=cb.from_user.id,
+        number=normalized,
+        display_number=display,
+        country=issued.country,
+        operator=issued.operator,
+        range_pattern=range_pattern,
+        status=issued.status,
+    )
+    await answer(
+        cb,
+        texts.GET_NUMBER_SUCCESS.format(
+            number=safe_html(display),
+            country=safe_html(issued.country or "\u2014"),
+            operator=safe_html(issued.operator or "\u2014"),
+        ),
+        reply_markup=number_actions_kb(normalized),
     )
 
 
@@ -227,9 +283,15 @@ async def cb_close_number(cb: CallbackQuery, db: Database, account_manager: Acco
     if cb.from_user is None or cb.data is None:
         return
     number = cb.data.split(":", 2)[2]
+    issued = await db.get_issued(cb.from_user.id, number)
+    rng = issued.range_pattern if issued else None
     await db.close_number(cb.from_user.id, number, status="user_stopped")
     linked = await is_linked(account_manager, cb.from_user.id)
-    await answer(cb, "🛑 Closed that number.", reply_markup=main_menu(linked=linked))
+    if rng:
+        kb: InlineKeyboardMarkup = post_close_kb(range_pattern=rng)
+    else:
+        kb = main_menu(linked=linked)
+    await answer(cb, "🛑 Closed that number.", reply_markup=kb)
     await cb.answer("Closed")
 
 

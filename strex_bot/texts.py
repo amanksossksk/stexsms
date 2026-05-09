@@ -2,32 +2,33 @@
 
 from __future__ import annotations
 
+BRAND = "🤖 <b>OTP Bot</b> · <i>Made by AMAN</i>"
+FOOTER = "\n\n<i>— Made by AMAN</i>"
+
 WELCOME = (
-    "👋 <b>Welcome to Strex OTP Bot!</b>\n\n"
-    "I help you rent virtual numbers from <b>stexsms.com</b> and forward incoming "
-    "OTP/SMS to you instantly.\n\n"
+    "👋 <b>Welcome to OTP Bot!</b>\n"
+    "<i>Made by AMAN</i>\n\n"
+    "I help you rent virtual numbers and forward incoming OTP / SMS to you instantly.\n\n"
     "<b>Quick start:</b>\n"
-    "1️⃣ Open <b>⚙️ Settings</b> → link your Strex account\n"
+    "1️⃣ Open <b>⚙️ Settings</b> → link your account\n"
     "2️⃣ Tap <b>📲 Get Number</b> and paste a range\n"
-    "3️⃣ Wait — incoming OTPs are delivered here in real time\n\n"
-    "Use <b>📜 History</b> any time to review past numbers and OTPs."
+    "3️⃣ Tap <b>🔄 Check OTP</b> when an SMS arrives\n\n"
+    "Use <b>📜 History</b> any time to review past OTPs."
 )
 
 NOT_LINKED = (
-    "🔒 <b>No Strex account linked</b>\n\n"
-    "Tap <b>⚙️ Settings → 🔑 Link Strex Account</b> to plug in your stexsms credentials.\n"
-    "Your password is stored encrypted (Fernet/AES-128) — only this bot can decrypt it."
+    "🔒 <b>No account linked</b>\n\n"
+    "Tap <b>⚙️ Settings → 🔑 Link Account</b> to plug in your credentials.\n"
+    "Your password is stored encrypted (Fernet / AES-128) — only this bot can decrypt it."
 )
 
 LINK_PROMPT_EMAIL = (
-    "🔑 <b>Step 1 / 2 — Email</b>\n\n"
-    "Send your <b>stexsms.com</b> account email.\n"
-    "Send /cancel to abort."
+    "🔑 <b>Step 1 / 2 — Email</b>\n\nSend your account <b>email</b>.\nSend /cancel to abort."
 )
 
 LINK_PROMPT_PASSWORD = (
     "🔑 <b>Step 2 / 2 — Password</b>\n\n"
-    "Now send your <b>stexsms.com</b> password.\n"
+    "Now send your account <b>password</b>.\n"
     "Once verified I'll delete the message immediately. Send /cancel to abort."
 )
 
@@ -35,7 +36,8 @@ LINK_INVALID_EMAIL = "❌ That doesn't look like an email. Try again, or send /c
 
 LINK_LOGIN_FAILED = (
     "❌ <b>Login failed:</b> {reason}\n\n"
-    "Double-check the email/password on stexsms.com, then run <b>⚙️ Settings → 🔑 Link Strex Account</b> again."
+    "Double-check your email/password, then run "
+    "<b>⚙️ Settings → 🔑 Link Account</b> again."
 )
 
 LINK_SUCCESS = (
@@ -47,7 +49,7 @@ LINK_SUCCESS = (
     "I'll auto-renew your token whenever it gets close to expiry."
 )
 
-UNLINK_DONE = "🗑 Strex account unlinked and credentials removed from this bot."
+UNLINK_DONE = "🗑 Account unlinked and credentials removed from this bot."
 
 GET_NUMBER_PROMPT = (
     "📲 <b>Get a number</b>\n\n"
@@ -60,7 +62,7 @@ GET_NUMBER_SUCCESS = (
     "✅ <b>Number ready</b>\n\n"
     "📞 <code>{number}</code>\n"
     "🌍 {country} · {operator}\n\n"
-    "Tap the number above to copy it. When the SMS/OTP arrives, hit "
+    "Tap the number above to copy it. When the SMS / OTP arrives, hit "
     "<b>🔄 Check OTP</b> below."
 )
 
@@ -90,7 +92,7 @@ OTP_TERMINAL = (
     "⚠️ <b>Number is no longer active</b>\n\n"
     "📞 <code>{number}</code>\n"
     "Status: <b>{status}</b>\n\n"
-    "No SMS arrived. Issue a new number with <b>📲 Get Number</b>."
+    "No SMS arrived. Issue a new number with <b>📲 New Number</b> below."
 )
 
 OTP_NOT_FOUND = (
@@ -98,7 +100,7 @@ OTP_NOT_FOUND = (
     "Issue a new number first with <b>📲 Get Number</b>."
 )
 
-OTP_CHECK_FAILED = "❌ Couldn't reach Strex: {reason}"
+OTP_CHECK_FAILED = "❌ Couldn't fetch OTP: {reason}"
 
 INFO_BLOCK = (
     "👤 <b>Account</b>\n"
@@ -121,22 +123,23 @@ ACTIVE_EMPTY = "📭 You don't have any active numbers right now."
 CANCELLED = "Cancelled."
 
 HELP = (
-    "ℹ️ <b>How this bot works</b>\n\n"
-    "• <b>⚙️ Settings</b> — link/unlink your Strex (stexsms.com) account.\n"
+    "ℹ️ <b>How this bot works</b>\n"
+    "<i>Made by AMAN</i>\n\n"
+    "• <b>⚙️ Settings</b> — link / unlink your account.\n"
     "• <b>📲 Get Number</b> — paste a range pattern (e.g. <code>2327636XXXXXX</code>) "
     "and I'll allocate a number from that range.\n"
     "• <b>📞 My Numbers</b> — see your active numbers; tap any to check for the OTP.\n"
     "• <b>📜 History</b> — review every OTP you've received via this bot.\n"
-    "• <b>📊 Info</b> — your Strex balance and stats.\n\n"
+    "• <b>📊 Info</b> — your balance and stats.\n\n"
     "<b>OTP check</b>\n"
-    "After issuing a number, hit the <b>🔄 Check OTP</b> button to query Strex. "
+    "After issuing a number, hit the <b>🔄 Check OTP</b> button to look it up. "
     "If the SMS hasn't arrived yet, just tap again in a few seconds. If you'd "
     "rather have OTPs auto-pushed instead of polled on demand, set "
     "<code>AUTO_POLL_OTPS=true</code> in your .env.\n\n"
     "<b>Token refresh</b>\n"
-    "Your stexsms.com login token is auto-refreshed before it expires, and again on "
-    "any 401/403 — so you don't have to log in again.\n\n"
+    "Your login token is auto-refreshed before it expires, and again on any "
+    "401 / 403 — so you don't have to log in again.\n\n"
     "<b>Privacy</b>\n"
-    "Your stexsms password is encrypted with Fernet (AES-128-CBC + HMAC) before being "
+    "Your password is encrypted with Fernet (AES-128-CBC + HMAC) before being "
     "stored on this bot's database. Use /unlink any time to wipe it."
 )
