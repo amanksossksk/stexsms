@@ -87,6 +87,28 @@ docker run -d --name strex-bot \
     strex-otp-bot
 ```
 
+### 6. Or deploy on OriHost / Pterodactyl Python egg
+
+The repo ships with `main.py` and `requirements.txt` so the standard parkervcp Python egg (used by OriHost, BotGhost, Sparkedhost, etc.) works out of the box.
+
+In the panel:
+
+1. **File Manager** — upload your code (or set git auto-clone variables).
+2. **Startup → Variables**:
+   - `App py file` → `main.py`
+   - `Requirements file` → `requirements.txt`
+   - (optional) `Additional Python packages` → leave blank
+3. **File Manager** — create `.env` next to `main.py` with:
+   ```
+   BOT_TOKEN=<from BotFather>
+   FERNET_KEY=<from `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`>
+   DB_PATH=data/strex_bot.db
+   AUTO_POLL_OTPS=false
+   ```
+4. **Console → Start**.
+
+If you'd rather use git auto-pull, fill `Git Repo Address`, `Git Branch`, `Git Username`, `Git Access Token` and set `Auto Update=1`.
+
 ## Bot UX
 
 ```
