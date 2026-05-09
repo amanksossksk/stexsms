@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -26,7 +27,9 @@ class Settings(BaseSettings):
     )
 
     database_path: Path = Field(default=Path("data/strex_bot.db"))
-    admin_ids: list[int] = Field(default_factory=list)
+    # NoDecode keeps pydantic-settings from JSON-decoding the env value;
+    # our `_split_admins` validator parses the raw "1,2,3" string instead.
+    admin_ids: Annotated[list[int], NoDecode] = Field(default_factory=list)
 
     auto_poll_otps: bool = Field(
         default=False,
@@ -57,9 +60,11 @@ class Settings(BaseSettings):
     range_alerter_chat_id: int = Field(default=0)
     range_alerter_interval_seconds: float = Field(default=2.0, ge=1.0, le=600.0)
     range_alerter_max_per_poll: int = Field(default=10, ge=1, le=50)
-    range_alerter_filter_apps: list[str] = Field(default_factory=list)
-    range_alerter_filter_countries: list[str] = Field(default_factory=list)
-    range_alerter_filter_carriers: list[str] = Field(default_factory=list)
+    # NoDecode: parse the raw "WhatsApp,FACEBOOK" CSV in our validator instead of
+    # letting pydantic-settings try (and fail) to JSON-decode it first.
+    range_alerter_filter_apps: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    range_alerter_filter_countries: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    range_alerter_filter_carriers: Annotated[list[str], NoDecode] = Field(default_factory=list)
     range_alerter_state_path: Path = Field(default=Path("data/range_alerter_state.json"))
 
     @field_validator("admin_ids", mode="before")
