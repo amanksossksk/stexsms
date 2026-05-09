@@ -31,7 +31,7 @@ from strex_bot.services.strex import (
 )
 from strex_bot.states import GetNumber
 
-from ._helpers import answer, is_linked, safe_html
+from ._helpers import answer, edit_anchor_or_reply, is_linked, safe_html, set_fsm_anchor
 
 logger = logging.getLogger(__name__)
 router = Router(name="numbers")
@@ -51,6 +51,9 @@ async def cb_get_start(
         return
     await state.set_state(GetNumber.waiting_range)
     await answer(cb, texts.GET_NUMBER_PROMPT, reply_markup=cancel_kb())
+    # Anchor on the prompt we just rendered — subsequent steps will edit it in place
+    # rather than stacking new messages on top.
+    await set_fsm_anchor(state, cb)
     await cb.answer()
 
 
@@ -65,7 +68,9 @@ async def msg_get_range(
         return
     raw = (message.text or "").strip().replace(" ", "")
     if not _RANGE_RE.match(raw):
-        await message.answer(
+        await edit_anchor_or_reply(
+            message,
+            state,
             "❌ That doesn't look like a range. Example: <code>2327636XXXXXX</code>",
             reply_markup=cancel_kb(),
         )
@@ -75,25 +80,31 @@ async def msg_get_range(
 
     client = await account_manager.get_client(message.from_user.id)
     if client is None:
+        await edit_anchor_or_reply(
+            message, state, texts.NOT_LINKED, reply_markup=main_menu(linked=False)
+        )
         await state.clear()
-        await message.answer(texts.NOT_LINKED, reply_markup=main_menu(linked=False))
         return
 
     try:
         issued = await client.get_number(range_pattern)
     except StrexAuthError as exc:
-        await state.clear()
-        await message.answer(
+        await edit_anchor_or_reply(
+            message,
+            state,
             texts.GET_NUMBER_FAILED.format(reason=safe_html(str(exc))),
             reply_markup=main_menu(linked=False),
         )
+        await state.clear()
         return
     except StrexError as exc:
-        await state.clear()
-        await message.answer(
+        await edit_anchor_or_reply(
+            message,
+            state,
             texts.GET_NUMBER_FAILED.format(reason=safe_html(str(exc))),
             reply_markup=main_menu(linked=True),
         )
+        await state.clear()
         return
 
     normalized = normalize_number(issued.full_number or issued.number)
@@ -108,8 +119,9 @@ async def msg_get_range(
         range_pattern=range_pattern,
         status=issued.status,
     )
-    await state.clear()
-    await message.answer(
+    await edit_anchor_or_reply(
+        message,
+        state,
         texts.GET_NUMBER_SUCCESS.format(
             number=safe_html(display),
             country=safe_html(issued.country or "—"),
@@ -117,6 +129,7 @@ async def msg_get_range(
         ),
         reply_markup=number_actions_kb(normalized),
     )
+    await state.clear()
 
 
 @router.callback_query(F.data == "menu:active")

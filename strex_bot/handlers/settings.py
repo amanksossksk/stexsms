@@ -15,7 +15,7 @@ from strex_bot.services.account_manager import AccountManager
 from strex_bot.services.strex import StrexAuthError, StrexError
 from strex_bot.states import LinkAccount
 
-from ._helpers import answer, is_linked, safe_html
+from ._helpers import answer, edit_anchor_or_reply, is_linked, safe_html, set_fsm_anchor
 
 logger = logging.getLogger(__name__)
 router = Router(name="settings")
@@ -44,6 +44,9 @@ async def cb_settings(cb: CallbackQuery, account_manager: AccountManager) -> Non
 async def cb_link_start(cb: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(LinkAccount.waiting_email)
     await answer(cb, texts.LINK_PROMPT_EMAIL, reply_markup=cancel_kb())
+    # Anchor the prompt so each FSM step edits this same message in place
+    # (and we delete the user's email/password reply for tidiness + security).
+    await set_fsm_anchor(state, cb)
     await cb.answer()
 
 
@@ -51,11 +54,13 @@ async def cb_link_start(cb: CallbackQuery, state: FSMContext) -> None:
 async def msg_link_email(message: Message, state: FSMContext) -> None:
     email = (message.text or "").strip()
     if not _EMAIL_RE.match(email):
-        await message.answer(texts.LINK_INVALID_EMAIL, reply_markup=cancel_kb())
+        await edit_anchor_or_reply(
+            message, state, texts.LINK_INVALID_EMAIL, reply_markup=cancel_kb()
+        )
         return
     await state.update_data(email=email)
     await state.set_state(LinkAccount.waiting_password)
-    await message.answer(texts.LINK_PROMPT_PASSWORD, reply_markup=cancel_kb())
+    await edit_anchor_or_reply(message, state, texts.LINK_PROMPT_PASSWORD, reply_markup=cancel_kb())
 
 
 @router.message(LinkAccount.waiting_password)
@@ -70,37 +75,43 @@ async def msg_link_password(
     data = await state.get_data()
     email = data.get("email") or ""
 
-    # Try to delete the user's password message immediately for safety.
-    try:
-        await message.delete()
-    except Exception:
-        pass
-
     if not password:
-        await message.answer("❌ Empty password. Send /cancel to abort or try again.")
+        # `edit_anchor_or_reply` deletes the user input by default, which is exactly
+        # what we want for an empty/whitespace password.
+        await edit_anchor_or_reply(
+            message,
+            state,
+            "❌ Empty password. Send /cancel to abort or try again.",
+            reply_markup=cancel_kb(),
+        )
         return
 
     try:
         login = await account_manager.link_account(message.from_user.id, email, password)
     except StrexAuthError as exc:
-        await state.clear()
-        await message.answer(
+        await edit_anchor_or_reply(
+            message,
+            state,
             texts.LINK_LOGIN_FAILED.format(reason=safe_html(str(exc))),
             reply_markup=settings_menu(linked=False),
         )
+        await state.clear()
         return
     except StrexError as exc:
-        await state.clear()
         logger.exception("Link account failed for %s", message.from_user.id)
-        await message.answer(
+        await edit_anchor_or_reply(
+            message,
+            state,
             texts.LINK_LOGIN_FAILED.format(reason=safe_html(str(exc) or "network error")),
             reply_markup=settings_menu(linked=False),
         )
+        await state.clear()
         return
 
-    await state.clear()
     ttl_h = max(0.0, (login.expires_at - _now()) / 3600.0)
-    await message.answer(
+    await edit_anchor_or_reply(
+        message,
+        state,
         texts.LINK_SUCCESS.format(
             email=safe_html(login.email or email),
             username=safe_html(login.username or "—"),
@@ -109,6 +120,7 @@ async def msg_link_password(
         ),
         reply_markup=settings_menu(linked=True),
     )
+    await state.clear()
 
 
 # ---------- Unlink flow ----------

@@ -11,7 +11,7 @@ from strex_bot import texts
 from strex_bot.keyboards import back_to_main, main_menu
 from strex_bot.services.account_manager import AccountManager
 
-from ._helpers import answer, is_linked
+from ._helpers import answer, edit_anchor_or_reply, is_linked
 
 router = Router(name="start")
 
@@ -44,11 +44,19 @@ async def cmd_help(message: Message) -> None:
 
 @router.message(Command("cancel"))
 async def cmd_cancel(message: Message, state: FSMContext, account_manager: AccountManager) -> None:
-    await state.clear()
     if message.from_user is None:
         return
     linked = await is_linked(account_manager, message.from_user.id)
-    await message.answer(texts.CANCELLED, reply_markup=main_menu(linked=linked))
+    # If we were mid-FSM, the anchor is still in state. Edit it in place
+    # (and delete the /cancel message) so the chat doesn't pile up.
+    has_anchor = bool((await state.get_data()).get("_anchor_msg_id"))
+    if has_anchor:
+        await edit_anchor_or_reply(
+            message, state, texts.CANCELLED, reply_markup=main_menu(linked=linked)
+        )
+    else:
+        await message.answer(texts.CANCELLED, reply_markup=main_menu(linked=linked))
+    await state.clear()
 
 
 @router.callback_query(F.data == "menu:main")
