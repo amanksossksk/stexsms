@@ -43,6 +43,25 @@ class Settings(BaseSettings):
     strex_base_url: str = Field(default="https://stexsms.com")
     log_level: str = Field(default="INFO")
 
+    # ---------------- Range Alerter ----------------
+    range_alerter_enabled: bool = Field(
+        default=False,
+        description=(
+            "If true, the bot logs in as a service account, polls the global "
+            "/mapi/v1/mdashboard/console/info feed, and forwards new SMS to "
+            "RANGE_ALERTER_CHAT_ID. Independent of per-user OTP forwarding."
+        ),
+    )
+    range_alerter_email: str = Field(default="")
+    range_alerter_password: str = Field(default="")
+    range_alerter_chat_id: int = Field(default=0)
+    range_alerter_interval_seconds: float = Field(default=2.0, ge=1.0, le=600.0)
+    range_alerter_max_per_poll: int = Field(default=10, ge=1, le=50)
+    range_alerter_filter_apps: list[str] = Field(default_factory=list)
+    range_alerter_filter_countries: list[str] = Field(default_factory=list)
+    range_alerter_filter_carriers: list[str] = Field(default_factory=list)
+    range_alerter_state_path: Path = Field(default=Path("data/range_alerter_state.json"))
+
     @field_validator("admin_ids", mode="before")
     @classmethod
     def _split_admins(cls, v: object) -> object:
@@ -50,6 +69,20 @@ class Settings(BaseSettings):
             if not v.strip():
                 return []
             return [int(x.strip()) for x in v.split(",") if x.strip()]
+        return v
+
+    @field_validator(
+        "range_alerter_filter_apps",
+        "range_alerter_filter_countries",
+        "range_alerter_filter_carriers",
+        mode="before",
+    )
+    @classmethod
+    def _split_csv(cls, v: object) -> object:
+        if isinstance(v, str):
+            if not v.strip():
+                return []
+            return [x.strip() for x in v.split(",") if x.strip()]
         return v
 
     @field_validator("strex_base_url")

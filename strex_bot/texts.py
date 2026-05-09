@@ -122,6 +122,15 @@ ACTIVE_EMPTY = "📭 You don't have any active numbers right now."
 
 CANCELLED = "Cancelled."
 
+RANGE_ALERT = (
+    "📡 <b>Range alert</b> · <code>{time}</code>\n\n"
+    "🌍 <b>{country}</b> · {carrier}\n"
+    "📲 <b>{app_name}</b>\n"
+    "📞 <code>{number}</code>\n"
+    "🎯 Range: <code>{range_pattern}</code>\n\n"
+    "<b>SMS:</b>\n<blockquote>{sms}</blockquote>"
+)
+
 HELP = (
     "ℹ️ <b>How this bot works</b>\n"
     "<i>Made by AMAN</i>\n\n"

@@ -15,6 +15,7 @@ from strex_bot.crypto import CredentialCipher
 from strex_bot.db import Database, IssuedNumber
 from strex_bot.services.account_manager import AccountManager
 from strex_bot.services.poller import OtpPoller
+from strex_bot.services.range_alerter import RangeAlerter
 from strex_bot.services.token_refresher import TokenRefresher
 
 logger = logging.getLogger("strex_bot")
@@ -61,6 +62,28 @@ async def _amain() -> None:
     else:
         logger.info("AUTO_POLL_OTPS=false → OTP polling is on-demand via 🔄 Check OTP button")
 
+    range_alerter: RangeAlerter | None = None
+    if settings.range_alerter_enabled:
+
+        async def _send_to_chat(chat_id: int, html: str) -> None:
+            try:
+                await bot.send_message(chat_id, html, parse_mode="HTML")
+            except Exception:
+                logger.exception("RangeAlerter: send_message failed for chat=%d", chat_id)
+
+        range_alerter = RangeAlerter(
+            settings=settings,
+            http_client=http_client,
+            send=_send_to_chat,
+        )
+        range_alerter.start()
+        logger.info(
+            "RANGE_ALERTER_ENABLED=true → range alerter polling for chat %d",
+            settings.range_alerter_chat_id,
+        )
+    else:
+        logger.info("RANGE_ALERTER_ENABLED=false → range alerter disabled")
+
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
 
@@ -92,6 +115,8 @@ async def _amain() -> None:
             pass
         if poller is not None:
             await poller.stop()
+        if range_alerter is not None:
+            await range_alerter.stop()
         await refresher.stop()
         await account_manager.aclose()
         await http_client.aclose()

@@ -139,6 +139,29 @@ If you'd rather use git auto-pull, fill `Git Repo Address`, `Git Branch`, `Git U
 | `NUMBER_ACTIVE_TTL_SECONDS` | `1200` | Auto-stop polling a number after this many seconds |
 | `STREX_BASE_URL` | `https://stexsms.com` | Override only if the Strex API host moves |
 | `LOG_LEVEL` | `INFO` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
+| `RANGE_ALERTER_ENABLED` | `false` | Enable the platform-wide console feed → Telegram bridge (see below) |
+| `RANGE_ALERTER_EMAIL` | `` | Service account email for the alerter (NOT a user account) |
+| `RANGE_ALERTER_PASSWORD` | `` | Service account password |
+| `RANGE_ALERTER_CHAT_ID` | `0` | Telegram chat id to receive alerts (group ids are negative, e.g. `-1003930987888`) |
+| `RANGE_ALERTER_INTERVAL_SECONDS` | `2` | Poll interval — bump to 5–30 if Strex starts returning 429 |
+| `RANGE_ALERTER_MAX_PER_POLL` | `10` | Hard cap on alerts per cycle to prevent floods |
+| `RANGE_ALERTER_FILTER_APPS` | `` | Comma-list filter (e.g. `WhatsApp,FACEBOOK`); blank = all |
+| `RANGE_ALERTER_FILTER_COUNTRIES` | `` | Comma-list filter (e.g. `Cameroon,Nepal`); blank = all |
+| `RANGE_ALERTER_FILTER_CARRIERS` | `` | Comma-list filter (e.g. `Nexttel,SierraTel`); blank = all |
+
+## Range Alerter (optional)
+
+The bot can mirror the platform-wide SMS console feed (`/mapi/v1/mdashboard/console/info`) to a Telegram chat. This is **independent** of the per-user OTP flow:
+
+- Logs in once with a dedicated **service account** (so user accounts aren't burned).
+- Polls every `RANGE_ALERTER_INTERVAL_SECONDS` (default 2 s).
+- Dedupes by entry id (state persisted to `data/range_alerter_state.json`).
+- Optionally filters by app / country / carrier (case-insensitive comma lists).
+- Caps per-cycle volume via `RANGE_ALERTER_MAX_PER_POLL` to avoid flooding.
+
+Phone numbers in this feed are masked (last 3 digits → `XXX`) — it's a *discovery* feed, not an OTP source.
+
+To enable, set `RANGE_ALERTER_ENABLED=true` plus the service-account credentials and the target chat id, then **add your bot to that chat** with permission to send messages.
 
 ## Auto re-login & token refresh — how it works
 
@@ -158,6 +181,7 @@ If re-login fails because credentials are wrong (the user changed their stexsms 
 | `GET`  | `/mapi/v1/mdashboard/info` | Balance + stats |
 | `POST` | `/mapi/v1/mdashboard/getnum/number` | Allocate a number from a range |
 | `GET`  | `/mapi/v1/mdashboard/getnum/info` | Poll messages for issued numbers |
+| `GET`  | `/mapi/v1/mdashboard/console/info` | Platform-wide SMS feed (Range Alerter only) |
 
 ## Development
 

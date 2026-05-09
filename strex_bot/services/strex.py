@@ -84,6 +84,26 @@ class NumberStatusEntry:
         return self.otp or self.message
 
 
+@dataclass(slots=True)
+class ConsoleEntry:
+    """One row from the global console feed (/mapi/v1/mdashboard/console/info).
+
+    Note: this feed is platform-wide, not user-specific. It shows recent SMS
+    landings across the entire stexsms platform (with the last 3 digits of
+    `number` masked as XXX). Useful as a "what ranges are active right now"
+    discovery feed.
+    """
+
+    id: int
+    time: str  # "08:04:06" — HH:MM:SS in some local TZ
+    carrier: str
+    app_name: str  # "WhatsApp" / "FACEBOOK" / etc — the SMS sender app
+    sms: str  # the SMS body (often masked with ***)
+    number: str  # phone number with last 3 digits masked as "XXX"
+    range_pattern: str  # the range prefix that received this SMS
+    country: str
+
+
 def _b64url_pad(s: str) -> str:
     return s + "=" * (-len(s) % 4)
 
@@ -348,6 +368,41 @@ class StrexClient:
                 if number_normalized and entry.number == number_normalized:
                     return entry
         return None
+
+    async def console_info(self) -> list[ConsoleEntry]:
+        """GET /mapi/v1/mdashboard/console/info — global SMS feed.
+
+        Returns the most recent ~50 SMS landings across the entire platform.
+        Used by the `RangeAlerter` service to forward fresh activity to a
+        Telegram group. Phone numbers in this feed are masked (last 3 digits
+        replaced with "XXX") — useful for discovery, not for OTP.
+        """
+        data = await self._request("GET", "/mapi/v1/mdashboard/console/info")
+        d = data.get("data") or {}
+        items = d.get("logs") or []
+        out: list[ConsoleEntry] = []
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            try:
+                entry_id = int(it.get("id") or 0)
+            except (TypeError, ValueError):
+                continue
+            if entry_id <= 0:
+                continue
+            out.append(
+                ConsoleEntry(
+                    id=entry_id,
+                    time=str(it.get("time") or ""),
+                    carrier=str(it.get("carrier") or ""),
+                    app_name=str(it.get("app_name") or ""),
+                    sms=str(it.get("sms") or ""),
+                    number=str(it.get("number") or ""),
+                    range_pattern=str(it.get("range") or ""),
+                    country=str(it.get("country") or ""),
+                )
+            )
+        return out
 
     async def get_numbers_status(
         self,
