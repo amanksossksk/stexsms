@@ -85,7 +85,8 @@ OTP_PENDING = (
     "⏳ <b>Still waiting…</b>\n\n"
     "📞 <code>{number}</code>\n"
     "Status: <b>{status}</b>\n\n"
-    "No SMS yet. Tap <b>🔄 Check Again</b> in a few seconds."
+    "No SMS yet. Tap <b>🔄 Check Again</b> in a few seconds.\n"
+    "<i>🕐 Last checked: {checked_at}</i>"
 )
 
 OTP_TERMINAL = (

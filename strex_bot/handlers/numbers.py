@@ -198,9 +198,16 @@ async def cb_check_otp(cb: CallbackQuery, db: Database, account_manager: Account
 
     if result.outcome == CheckOutcome.PENDING:
         status = (result.entry.status if result.entry else None) or "pending"
+        # Include the check timestamp so successive "Check Again" taps produce a
+        # visibly-different message (and are accepted by Telegram's edit_text).
+        checked_at = dt.datetime.now().strftime("%H:%M:%S")
         await answer(
             cb,
-            texts.OTP_PENDING.format(number=safe_html(display), status=safe_html(status)),
+            texts.OTP_PENDING.format(
+                number=safe_html(display),
+                status=safe_html(status),
+                checked_at=checked_at,
+            ),
             reply_markup=otp_result_kb(number, range_pattern=rng),
         )
         return

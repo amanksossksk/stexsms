@@ -5,12 +5,23 @@ from __future__ import annotations
 import html
 import logging
 
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from strex_bot.services.account_manager import AccountManager
 
 logger = logging.getLogger(__name__)
+
+
+def _is_not_modified(exc: BaseException) -> bool:
+    """Telegram returns 'message is not modified' when the edited content (text +
+    keyboard) is byte-for-byte identical to the existing message. That's a no-op,
+    not an error — pretend we succeeded so we don't fall back to sending a new
+    duplicate message and spam the chat.
+    """
+    msg = str(exc).lower()
+    return "message is not modified" in msg or "message is not modified" in repr(exc).lower()
 
 
 async def is_linked(am: AccountManager, tg_user_id: int) -> bool:
@@ -39,9 +50,15 @@ async def answer(target: Message | CallbackQuery, text: str, **kwargs: object) -
             try:
                 await msg.edit_text(text, **kwargs)  # type: ignore[arg-type]
                 return
+            except TelegramBadRequest as e:
+                # "message is not modified" → silent no-op; the existing message
+                # already shows what we wanted, so DON'T spawn a duplicate.
+                if _is_not_modified(e):
+                    return
+                logger.debug("answer(): edit_text rejected, falling back to send", exc_info=True)
             except Exception:
                 # Editing isn't always possible (old message, no text, etc.) — fall back.
-                pass
+                logger.debug("answer(): edit_text failed, falling back to send", exc_info=True)
             await msg.answer(text, **kwargs)  # type: ignore[arg-type]
             return
     await target.answer(text, **kwargs)  # type: ignore[arg-type]
@@ -109,6 +126,11 @@ async def edit_anchor_or_reply(
                 reply_markup=reply_markup,
             )
             return
+        except TelegramBadRequest as e:
+            # No-op edit (identical content) → leave anchor as-is, do NOT send a duplicate.
+            if _is_not_modified(e):
+                return
+            logger.debug("edit_anchor_or_reply: edit rejected, falling back", exc_info=True)
         except Exception:
             logger.debug("edit_anchor_or_reply: edit failed, falling back to send", exc_info=True)
 

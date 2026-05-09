@@ -169,5 +169,78 @@ async def test_edit_anchor_tolerates_delete_failure() -> None:
     msg.bot.edit_message_text.assert_awaited_once()
 
 
+# ---------------- "message is not modified" handling ----------------
+#
+# Regression: tapping Check Again on a still-waiting screen produced an
+# identical edit. Telegram rejects identical edits with TelegramBadRequest.
+# We must treat that as a silent no-op, NOT fall back to sending a new message
+# (which was making the chat fill with duplicate "Still waiting..." cards).
+
+
+async def test_answer_treats_not_modified_as_noop_no_duplicate() -> None:
+    """`answer()` on a callback with identical content must NOT post a new message."""
+    from aiogram.exceptions import TelegramBadRequest
+    from aiogram.types import CallbackQuery, Message
+
+    from strex_bot.handlers._helpers import answer
+
+    cb = MagicMock(name="CallbackQuery")
+    cb.message = MagicMock(name="OriginalMessage")
+    cb.message.edit_text = AsyncMock(
+        side_effect=TelegramBadRequest(method=MagicMock(), message="message is not modified")
+    )
+    cb.message.answer = AsyncMock()
+    cb.answer = AsyncMock()
+    # Make isinstance(cb, CallbackQuery) and isinstance(cb.message, Message) succeed.
+    cb.__class__ = CallbackQuery
+    cb.message.__class__ = Message
+
+    await answer(cb, "Identical text")
+
+    cb.message.edit_text.assert_awaited_once()
+    cb.message.answer.assert_not_called()  # critical: no fallback duplicate
+    cb.answer.assert_not_called()  # we didn't reach the Message-handler path
+
+
+async def test_answer_other_bad_request_falls_back_to_send() -> None:
+    """A different TelegramBadRequest (not 'not modified') should still fall back."""
+    from aiogram.exceptions import TelegramBadRequest
+    from aiogram.types import CallbackQuery, Message
+
+    from strex_bot.handlers._helpers import answer
+
+    cb = MagicMock(name="CallbackQuery")
+    cb.message = MagicMock(name="OriginalMessage")
+    cb.message.edit_text = AsyncMock(
+        side_effect=TelegramBadRequest(method=MagicMock(), message="message to edit not found")
+    )
+    cb.message.answer = AsyncMock()
+    cb.__class__ = CallbackQuery
+    cb.message.__class__ = Message
+
+    await answer(cb, "Different text")
+
+    cb.message.edit_text.assert_awaited_once()
+    cb.message.answer.assert_awaited_once()  # SHOULD fall back here
+
+
+async def test_edit_anchor_treats_not_modified_as_noop() -> None:
+    """The FSM-anchor path must also silently absorb 'message is not modified'."""
+    from aiogram.exceptions import TelegramBadRequest
+
+    state = _make_state()
+    await state.update_data(_anchor_msg_id=123, _anchor_chat_id=42)
+
+    msg = _make_message()
+    msg.bot.edit_message_text.side_effect = TelegramBadRequest(
+        method=MagicMock(), message="message is not modified"
+    )
+
+    await edit_anchor_or_reply(msg, state, "Same text", reply_markup=None)
+
+    msg.bot.edit_message_text.assert_awaited_once()
+    msg.answer.assert_not_called()  # critical: NO duplicate message sent
+
+
 # Auto-asyncio mode is enabled in pyproject.toml — tests above are awaited automatically.
 pytest  # silence "unused import" — pytest is required for the mode side effect
