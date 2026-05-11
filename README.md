@@ -11,6 +11,8 @@ A Telegram bot that lets each user link their own [stexsms.com](https://stexsms.
 - 📨 **Real-time OTP forwarding** — a background poller checks Strex every few seconds (configurable) and forwards new messages to the user with the OTP code highlighted.
 - 📜 **OTP & number history** — every issued number and every received OTP is persisted; reviewable from the bot UI.
 - 📊 **Live dashboard info** — balance, today/yesterday OTP counts, and earnings without leaving Telegram.
+- 🔐 **Built-in 2FA / TOTP generator** — paste a base32 secret and the bot replies with the current 6-digit code (auto-deletes both your paste and the code).
+- 🌐 **Optional keep-alive HTTP server** — exposes `/` (200 "Alive") and `/healthz` so the bot runs comfortably on Render / Replit / Fly.io free tiers with an UptimeRobot ping.
 - 🧱 **No external dependencies beyond SQLite** — runs as a single Python process with one file-backed DB.
 
 ## Architecture
@@ -87,7 +89,21 @@ docker run -d --name strex-bot \
     strex-otp-bot
 ```
 
-### 6. Or deploy on OriHost / Pterodactyl Python egg
+### 6. Or deploy on Render (free tier, 1-click)
+
+The repo ships a [`render.yaml`](./render.yaml) blueprint, so a Render deploy is essentially:
+
+1. Push this repo to GitHub.
+2. Go to https://dashboard.render.com → **New → Blueprint** → connect this repo → Render auto-detects `render.yaml`.
+3. In the Render dashboard, fill in **two secret env vars**:
+   - `BOT_TOKEN` — your BotFather token
+   - `FERNET_KEY` — output of `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+4. Deploy. The bot binds to Render's `$PORT` because `KEEP_ALIVE_ENABLED=true` is preset in the blueprint.
+5. Copy your service URL (`https://strex-otp-bot-xxxx.onrender.com`) into [UptimeRobot](https://uptimerobot.com) with a 5-min interval. Render free tier sleeps after 15 min idle; UptimeRobot's ping keeps it warm.
+
+`GET /` returns `Alive` (text/plain) and `GET /healthz` returns `{"status":"ok"}` — point your monitor at either.
+
+### 7. Or deploy on OriHost / Pterodactyl Python egg
 
 The repo ships with `main.py` and `requirements.txt` so the standard parkervcp Python egg (used by OriHost, BotGhost, Sparkedhost, etc.) works out of the box.
 
@@ -148,6 +164,34 @@ If you'd rather use git auto-pull, fill `Git Repo Address`, `Git Branch`, `Git U
 | `RANGE_ALERTER_FILTER_APPS` | `` | Comma-list filter (e.g. `WhatsApp,FACEBOOK`); blank = all |
 | `RANGE_ALERTER_FILTER_COUNTRIES` | `` | Comma-list filter (e.g. `Cameroon,Nepal`); blank = all |
 | `RANGE_ALERTER_FILTER_CARRIERS` | `` | Comma-list filter (e.g. `Nexttel,SierraTel`); blank = all |
+| `KEEP_ALIVE_ENABLED` | `false` | Serve a tiny HTTP keep-alive server on `/` (see deploy section above) |
+| `KEEP_ALIVE_HOST` | `0.0.0.0` | Interface to bind the keep-alive server to |
+| `KEEP_ALIVE_PORT` | `8080` | Port for the keep-alive server. Render's injected `PORT` is honored automatically when this isn't set |
+
+## 🔐 2FA / TOTP generator
+
+The bot has a built-in time-based one-time-password (RFC-6238) generator. To use it, just **paste a base32 secret** into the chat — no command needed.
+
+```
+User: HHP7 VLOL 6ROM GU5J RZQX CR5Y B57L HU56
+                       ↓
+        (the bot deletes the user's paste)
+                       ↓
+Bot:    🔐 2FA code
+        Code: 482915
+        Valid for 18s
+
+        ⚠️ This message will self-destruct in 30s.
+```
+
+Details:
+- Spaces, dashes and case are tolerated (paste the key however your authenticator app shows it).
+- The user's paste is **deleted immediately** so the secret doesn't sit in chat history.
+- The bot's reply **self-destructs after 30 s**.
+- Works only when no other FSM flow (link-account, get-number) is active — so it never swallows email/password/range inputs.
+- Or use `/totp <secret>` for explicit invocation.
+
+> ⚠️ Backed by [`pyotp`](https://pyotp.readthedocs.io/). Standard TOTP / 30-second window / 6-digit code.
 
 ## Range Alerter (optional)
 

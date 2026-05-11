@@ -132,6 +132,32 @@ RANGE_ALERT = (
     "<b>SMS:</b>\n<blockquote>{sms}</blockquote>"
 )
 
+TOTP_PROMPT = (
+    "🔐 <b>2FA / TOTP generator</b>\n"
+    "<i>Made by AMAN</i>\n\n"
+    "Paste your 2FA secret key (base32). I'll:\n"
+    "• delete your message immediately (so the secret doesn't sit in chat)\n"
+    "• reply with the current 6-digit code\n"
+    "• self-destruct the reply 30 seconds later\n\n"
+    "You can also run <code>/totp YOUR_SECRET_KEY</code>.\n\n"
+    "Spaces and dashes in the key are fine — paste it however your "
+    "authenticator app shows it."
+)
+
+TOTP_RESULT = (
+    "🔐 <b>2FA code</b>\n\n"
+    "Code: <b><code>{code}</code></b>\n"
+    "Valid for <b>{seconds}s</b>\n\n"
+    "<i>⚠️ This message will self-destruct in {auto_delete}s.</i>"
+)
+
+TOTP_INVALID = (
+    "❌ <b>Couldn't generate a TOTP code.</b>\n\n"
+    "Reason: <code>{reason}</code>\n\n"
+    "Expected a base32 secret: letters <code>A–Z</code> and digits <code>2–7</code>, "
+    "at least 16 characters. Spaces and dashes are ignored."
+)
+
 HELP = (
     "ℹ️ <b>How this bot works</b>\n"
     "<i>Made by AMAN</i>\n\n"
@@ -141,6 +167,10 @@ HELP = (
     "• <b>📞 My Numbers</b> — see your active numbers; tap any to check for the OTP.\n"
     "• <b>📜 History</b> — review every OTP you've received via this bot.\n"
     "• <b>📊 Info</b> — your balance and stats.\n\n"
+    "<b>🔐 2FA / TOTP generator</b>\n"
+    "Paste a base32 secret (with or without spaces/dashes) and I'll reply with "
+    "the current 6-digit code. Your message is deleted instantly and the code "
+    "self-destructs after 30 s. Or use <code>/totp YOUR_SECRET</code>.\n\n"
     "<b>OTP check</b>\n"
     "After issuing a number, hit the <b>🔄 Check OTP</b> button to look it up. "
     "If the SMS hasn't arrived yet, just tap again in a few seconds. If you'd "
