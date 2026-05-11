@@ -14,6 +14,7 @@ from strex_bot.config import load_settings
 from strex_bot.crypto import CredentialCipher
 from strex_bot.db import Database, IssuedNumber
 from strex_bot.services.account_manager import AccountManager
+from strex_bot.services.keep_alive import KeepAliveServer
 from strex_bot.services.poller import OtpPoller
 from strex_bot.services.range_alerter import RangeAlerter
 from strex_bot.services.token_refresher import TokenRefresher
@@ -84,6 +85,21 @@ async def _amain() -> None:
     else:
         logger.info("RANGE_ALERTER_ENABLED=false → range alerter disabled")
 
+    keep_alive: KeepAliveServer | None = None
+    if settings.keep_alive_enabled:
+        keep_alive = KeepAliveServer(
+            host=settings.keep_alive_host,
+            port=settings.keep_alive_port,
+        )
+        await keep_alive.start()
+        logger.info(
+            "KEEP_ALIVE_ENABLED=true → HTTP server on %s:%d (point UptimeRobot here)",
+            settings.keep_alive_host,
+            settings.keep_alive_port,
+        )
+    else:
+        logger.info("KEEP_ALIVE_ENABLED=false → no HTTP keep-alive server")
+
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
 
@@ -117,6 +133,8 @@ async def _amain() -> None:
             await poller.stop()
         if range_alerter is not None:
             await range_alerter.stop()
+        if keep_alive is not None:
+            await keep_alive.stop()
         await refresher.stop()
         await account_manager.aclose()
         await http_client.aclose()

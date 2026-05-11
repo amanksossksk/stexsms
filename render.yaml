@@ -1,0 +1,44 @@
+# Render.com Blueprint — one-click deploy for the Strex OTP bot.
+#
+# After connecting this repo on https://dashboard.render.com:
+#   1. Render auto-detects this file and provisions a "Web Service".
+#   2. Set the BOT_TOKEN and FERNET_KEY secrets in the Render dashboard
+#      (Environment → Add Secret File or Environment Variables).
+#   3. KEEP_ALIVE_ENABLED=true makes the bot bind to Render's $PORT, so the
+#      service is reachable on its public URL.
+#   4. Point UptimeRobot (https://uptimerobot.com — free tier is fine) at the
+#      public URL every 5 min to prevent Render free tier from spinning the
+#      service down on idle.
+services:
+  - type: web
+    name: strex-otp-bot
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m strex_bot
+    healthCheckPath: /healthz
+    envVars:
+      - key: KEEP_ALIVE_ENABLED
+        value: "true"
+      - key: AUTO_POLL_OTPS
+        value: "false"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: BOT_TOKEN
+        sync: false  # set this in the Render dashboard (Secret)
+      - key: FERNET_KEY
+        sync: false  # set this in the Render dashboard (Secret)
+      # --- Optional: range alerter (leave commented out if you don't need it) ---
+      # - key: RANGE_ALERTER_ENABLED
+      #   value: "true"
+      # - key: RANGE_ALERTER_EMAIL
+      #   sync: false
+      # - key: RANGE_ALERTER_PASSWORD
+      #   sync: false
+      # - key: RANGE_ALERTER_CHAT_ID
+      #   value: "-1003930987888"
+      # - key: RANGE_ALERTER_INTERVAL_SECONDS
+      #   value: "2"
+      # - key: RANGE_ALERTER_FILTER_APPS
+      #   value: "WhatsApp,FACEBOOK,Telegram"

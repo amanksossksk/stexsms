@@ -67,6 +67,20 @@ class Settings(BaseSettings):
     range_alerter_filter_carriers: Annotated[list[str], NoDecode] = Field(default_factory=list)
     range_alerter_state_path: Path = Field(default=Path("data/range_alerter_state.json"))
 
+    # ---------------- Keep-Alive web server ----------------
+    keep_alive_enabled: bool = Field(
+        default=False,
+        description=(
+            "If true, the bot also serves a tiny aiohttp HTTP server that "
+            "responds 'Alive' on /. Useful for Render / Replit / Fly.io free "
+            "tiers that spin down on idle — point UptimeRobot at the public URL."
+        ),
+    )
+    # Render injects PORT into the env at runtime; we honour it by reading
+    # PORT in load_settings() if KEEP_ALIVE_PORT isn't explicitly set.
+    keep_alive_port: int = Field(default=8080, ge=1, le=65535)
+    keep_alive_host: str = Field(default="0.0.0.0")
+
     @field_validator("admin_ids", mode="before")
     @classmethod
     def _split_admins(cls, v: object) -> object:
@@ -97,5 +111,23 @@ class Settings(BaseSettings):
 
 
 def load_settings() -> Settings:
-    """Load settings; raises a friendly error if required vars are missing."""
-    return Settings()  # type: ignore[call-arg]
+    """Load settings; raises a friendly error if required vars are missing.
+
+    Render (and most PaaS platforms) inject ``PORT`` at runtime to tell the
+    process which port to bind. If the user hasn't pinned ``KEEP_ALIVE_PORT``
+    explicitly, fall back to ``PORT`` so the keep-alive server actually binds
+    where the platform expects it.
+    """
+    import os
+
+    settings = Settings()  # type: ignore[call-arg]
+    if (
+        "KEEP_ALIVE_PORT" not in os.environ
+        and "keep_alive_port" not in os.environ
+        and (port := os.environ.get("PORT"))
+    ):
+        try:
+            settings = settings.model_copy(update={"keep_alive_port": int(port)})
+        except ValueError:
+            pass
+    return settings
